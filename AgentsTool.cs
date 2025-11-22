@@ -33,7 +33,8 @@ internal sealed record AgentDefinition(
     string? PlanPath,
     IReadOnlyList<string> McpServers,
     string AgentFilePath,
-    string? Model
+    string? Model,
+    IReadOnlyList<string> CallableAgents
 );
 
 internal sealed record McpServerInfo(
@@ -153,6 +154,10 @@ internal static class AgentsApp
             {
                 var providerInfo = agent.Model.Contains('@') ? agent.Model.Split('@').Last() : "azure";
                 Console.WriteLine($"  Model      : {agent.Model} (provider: {providerInfo})");
+            }
+            if (agent.CallableAgents.Count > 0)
+            {
+                Console.WriteLine($"  Can Call   : {string.Join(", ", agent.CallableAgents)}");
             }
 
             if (agent.PlanPath is not null)
@@ -464,6 +469,7 @@ internal static class AgentsApp
 
             var mcpServers = ParseMcpServers(meta);
             var modelValue = meta.TryGetValue("model", out var m) ? m.Trim() : null;
+            var callable = ParseList(meta, "canCall");
 
             var def = new AgentDefinition(
                 nameValue,
@@ -472,7 +478,8 @@ internal static class AgentsApp
                 File.Exists(planFile) ? planFile : null,
                 mcpServers,
                 agentFile,
-                modelValue
+                modelValue,
+                callable
             );
 
             result.Add(def);
@@ -761,41 +768,21 @@ internal static class AgentsApp
         return (meta, body);
     }
 
-    private static IReadOnlyList<string> ParseMcpServers(Dictionary<string, string> meta)
+    private static IReadOnlyList<string> ParseMcpServers(Dictionary<string, string> meta) => ParseList(meta, "mcpServers");
+
+    private static IReadOnlyList<string> ParseList(Dictionary<string,string> meta, string key)
     {
-        if (!meta.TryGetValue("mcpServers", out var value) || string.IsNullOrWhiteSpace(value))
-        {
-            return Array.Empty<string>();
-        }
-
+        if (!meta.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)) return Array.Empty<string>();
         value = value.Trim();
-        var servers = new List<string>();
-
-        if (value.StartsWith("[") && value.EndsWith("]"))
+        var items = new List<string>();
+        string inner = value;
+        if (value.StartsWith("[") && value.EndsWith("]")) inner = value[1..^1];
+        foreach (var part in inner.Split(','))
         {
-            var inner = value[1..^1];
-            foreach (var part in inner.Split(','))
-            {
-                var name = part.Trim().Trim('"', '\'');
-                if (!string.IsNullOrWhiteSpace(name))
-                {
-                    servers.Add(name);
-                }
-            }
+            var name = part.Trim().Trim('"','\'');
+            if (!string.IsNullOrWhiteSpace(name)) items.Add(name);
         }
-        else
-        {
-            foreach (var part in value.Split(','))
-            {
-                var name = part.Trim().Trim('"', '\'');
-                if (!string.IsNullOrWhiteSpace(name))
-                {
-                    servers.Add(name);
-                }
-            }
-        }
-
-        return servers;
+        return items;
     }
 
     private static McpConfig? TryLoadMcpConfig(string root)
@@ -954,6 +941,9 @@ internal static class AgentsApp
                 case "run":
                     await RunAgentCommandAsync(root, globalAgentsMd, globalPlansMd, mcpConfig, rest);
                     break;
+                case "delegate":
+                    await DelegateAgentCommandAsync(root, rest, globalAgentsMd, globalPlansMd, mcpConfig);
+                    break;
                 case "new-agent":
                     await NewAgentCommandAsync(root, globalAgentsMd, globalPlansMd, rest);
                     break;
@@ -965,6 +955,50 @@ internal static class AgentsApp
                     break;
             }
         }
+    }
+
+    private static async Task DelegateAgentCommandAsync(string root, string[] args, string? globalAgentsMd, string? globalPlansMd, McpConfig? mcpConfig)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: delegate <source-agent> <target-agent> --prompt \"...\"");
+            return;
+        }
+        var source = args[0];
+        var target = args[1];
+        var prompt = ParseOptionValue(args.Skip(2), "--prompt") ?? string.Join(" ", args.Skip(2));
+        var agents = DiscoverAgents(root);
+        var sourceDef = agents.FirstOrDefault(a => a.Name.Equals(source, StringComparison.OrdinalIgnoreCase));
+        var targetDef = agents.FirstOrDefault(a => a.Name.Equals(target, StringComparison.OrdinalIgnoreCase));
+        if (sourceDef is null || targetDef is null)
+        {
+            Console.Error.WriteLine("Source or target agent not found.");
+            return;
+        }
+        if (!sourceDef.CallableAgents.Contains(targetDef.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine($"Agent '{source}' is not allowed to call '{target}'.");
+            return;
+        }
+        Console.WriteLine($"Delegating from '{source}' to '{target}'...");
+        await RunAgentDirectAsync(targetDef, prompt, globalAgentsMd, globalPlansMd, mcpConfig);
+    }
+
+    private static async Task RunAgentDirectAsync(AgentDefinition agentDef, string prompt, string? globalAgentsMd, string? globalPlansMd, McpConfig? mcpConfig)
+    {
+        var instructions = BuildInstructions(agentDef, globalAgentsMd, globalPlansMd, mcpConfig);
+        var modelRaw = agentDef.Model;
+        if (!string.IsNullOrWhiteSpace(modelRaw) && modelRaw.Contains('@') && modelRaw.EndsWith("@ollama", StringComparison.OrdinalIgnoreCase))
+        {
+            var providerModel = modelRaw.Split('@')[0];
+            var ollamaResponse = await RunWithOllamaAsync(providerModel, instructions, prompt);
+            Console.WriteLine(ollamaResponse);
+            return;
+        }
+        var chatClient = CreateChatClient();
+        var agent = chatClient.CreateAIAgent(instructions: instructions, name: agentDef.Name);
+        var response = await agent.RunAsync(prompt);
+        Console.WriteLine(response?.ToString());
     }
 
     private static string[] SplitArgs(string input)
