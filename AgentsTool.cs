@@ -626,11 +626,7 @@ internal static class AgentsApp
                     case '\r': sb.Append("\\r"); break;
                     case '\t': sb.Append("\\t"); break;
                     default:
-                        if (ch < 32)
-                        {
-                            sb.AppendFormat("\\u{0:x4}", (int)ch);
-                        }
-                        else sb.Append(ch);
+                        if (ch < 32) sb.AppendFormat("\\u{0:x4}", (int)ch); else sb.Append(ch);
                         break;
                 }
             }
@@ -638,18 +634,43 @@ internal static class AgentsApp
         }
         var json = $"{{\"model\":\"{JsonEscape(model)}\",\"messages\":[{{\"role\":\"system\",\"content\":\"{JsonEscape(instructions)}\"}},{{\"role\":\"user\",\"content\":\"{JsonEscape(prompt)}\"}}]}}";
         using var content = new System.Net.Http.StringContent(json, Encoding.UTF8, "application/json");
-        var resp = await http.PostAsync("/api/chat", content);
-        var body = await resp.Content.ReadAsStringAsync();
-        try
+        var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, "/api/chat") { Content = content };
+        var response = await http.SendAsync(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        using var stream = await response.Content.ReadAsStreamAsync();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var assembled = new StringBuilder();
+        while (true)
         {
-            using var doc = JsonDocument.Parse(body);
-            if (doc.RootElement.TryGetProperty("message", out var msg) && msg.TryGetProperty("content", out var contentElem) && contentElem.ValueKind == JsonValueKind.String)
+            var line = await reader.ReadLineAsync();
+            if (line == null) break; // end of stream
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
             {
-                return contentElem.GetString() ?? body;
+                using var doc = JsonDocument.Parse(line);
+                if (doc.RootElement.TryGetProperty("message", out var msgElem) &&
+                    msgElem.TryGetProperty("content", out var contentElem) &&
+                    contentElem.ValueKind == JsonValueKind.String)
+                {
+                    var token = contentElem.GetString();
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        Console.Write(token); // live stream to console
+                        assembled.Append(token);
+                    }
+                }
+                if (doc.RootElement.TryGetProperty("done", out var doneElem) && doneElem.ValueKind == JsonValueKind.True)
+                {
+                    Console.WriteLine(); // newline after completion
+                    break;
+                }
+            }
+            catch
+            {
+                // Ignore malformed lines
             }
         }
-        catch { /* fall back to raw body */ }
-        return body;
+        return assembled.ToString();
     }
 
     private static ChatClient CreateChatClient()
