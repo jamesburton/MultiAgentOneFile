@@ -4,9 +4,10 @@ name: backend-api
 
 description: Backend API specialist.  Uses .NET 10's latest features by preference, with minimal APIs, MassTransit, OneOf.Monads, XUnit, NSubtitute, AwesomeAssertions, CsvHelper and other libraries as needed. High use of interfaces and extensions (especially generic) to link functionality to POCO models for mix-in style code.
 
-model: gpt-4o-mini
+#model: gpt-4o-mini
+model: qwen3-coder:480b-cloud@ollama
 
-mcpServers: \[ "git", "filesystem" ]
+mcpServers: \[ "git", "filesystem", "dotnet" ]
 
 ---
 
