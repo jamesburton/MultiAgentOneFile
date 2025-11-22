@@ -33,5 +33,25 @@ dotnet run AgentsTool.cs -- new-agent \\
 
 dotnet run AgentsTool.cs -- new-plan backend-api
 
+# Interactive REPL Mode
 
+Run with no command:
+
+dotnet run --file AgentsTool.cs
+
+Then use commands: list, run <agent> --prompt "...", new-agent, new-plan, help, exit.
+
+# Required Environment Variables
+
+AGENT_TOOL_AOAI_ENDPOINT   (e.g. https://<resource>.openai.azure.com)
+AGENT_TOOL_AOAI_DEPLOYMENT (e.g. gpt-4o-mini)
+
+# Agent Frontmatter Example
+
+---
+name: sample-agent
+description: Example agent
+model: gpt-4o-mini
+mcpServers: [ "github", "filesystem" ]
+---
 

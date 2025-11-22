@@ -69,7 +69,7 @@ internal static class AgentsApp
 
         if (args.Length == 0)
         {
-            PrintUsage(root);
+            await RunInteractiveAsync(root, globalAgentsMd, globalPlansMd, mcpConfig);
             return;
         }
 
@@ -118,6 +118,11 @@ internal static class AgentsApp
         Console.WriteLine("  dotnet run --file AgentsTool.cs -- run <agent-name> --prompt \"...\"");
         Console.WriteLine("  dotnet run --file AgentsTool.cs -- new-agent --name <name> --description \"...\" --prompt \"...\"");
         Console.WriteLine("  dotnet run --file AgentsTool.cs -- new-plan <agent-name>");
+        Console.WriteLine("  dotnet run --file AgentsTool.cs            (interactive REPL mode)");
+        Console.WriteLine();
+        Console.WriteLine("Environment variables (required):");
+        Console.WriteLine("  AGENT_TOOL_AOAI_ENDPOINT   e.g. https://<resource>.openai.azure.com");
+        Console.WriteLine("  AGENT_TOOL_AOAI_DEPLOYMENT e.g. gpt-4o-mini");
         Console.WriteLine();
         Console.WriteLine($"Repo root: {root}");
     }
@@ -807,5 +812,85 @@ internal static class AgentsApp
         value = Regex.Replace(value, @"[^a-z0-9\-]", "");
         value = Regex.Replace(value, @"-+", "-");
         return string.IsNullOrWhiteSpace(value) ? "agent" : value;
+    }
+
+    private static async Task RunInteractiveAsync(
+        string root,
+        string? globalAgentsMd,
+        string? globalPlansMd,
+        McpConfig? mcpConfig)
+    {
+        Console.WriteLine("Interactive agent session. Type 'help' for commands, 'exit' to quit.");
+        Console.WriteLine();
+        await ListAgentsAsync(root, globalAgentsMd, globalPlansMd, mcpConfig);
+
+        while (true)
+        {
+            Console.Write("agents> ");
+            var line = Console.ReadLine();
+            if (line is null)
+            {
+                break;
+            }
+            line = line.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+            if (line.Equals("exit", StringComparison.OrdinalIgnoreCase) || line.Equals("quit", StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+            if (line.Equals("help", StringComparison.OrdinalIgnoreCase) || line.Equals("?", StringComparison.OrdinalIgnoreCase))
+            {
+                PrintUsage(root);
+                continue;
+            }
+
+            var parts = SplitArgs(line);
+            if (parts.Length == 0)
+            {
+                continue;
+            }
+            var cmd = parts[0].ToLowerInvariant();
+            var rest = parts.Skip(1).ToArray();
+            switch (cmd)
+            {
+                case "list":
+                    await ListAgentsAsync(root, globalAgentsMd, globalPlansMd, mcpConfig);
+                    break;
+                case "run":
+                    await RunAgentCommandAsync(root, globalAgentsMd, globalPlansMd, mcpConfig, rest);
+                    break;
+                case "new-agent":
+                    await NewAgentCommandAsync(root, globalAgentsMd, globalPlansMd, rest);
+                    break;
+                case "new-plan":
+                    await NewPlanCommandAsync(root, rest);
+                    break;
+                default:
+                    Console.WriteLine($"Unknown command '{cmd}'. Type 'help' for usage.");
+                    break;
+            }
+        }
+    }
+
+    private static string[] SplitArgs(string input)
+    {
+        var pattern = @"(?:\"([^\"]*)\")|(\S+)";
+        var matches = Regex.Matches(input, pattern);
+        var list = new List<string>();
+        foreach (Match m in matches)
+        {
+            if (m.Groups[1].Success)
+            {
+                list.Add(m.Groups[1].Value);
+            }
+            else if (m.Groups[2].Success)
+            {
+                list.Add(m.Groups[2].Value);
+            }
+        }
+        return list.ToArray();
     }
 }

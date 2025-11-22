@@ -83,3 +83,34 @@ This repo uses the following files and folders to organise agent behaviour:
 &nbsp;     AGENT.md         # agent-specific behaviour \& system prompt
 
 &nbsp;     PLAN.md          # (optional) current ExecPlan for that agent
+
+---
+
+## 3. Interactive Mode & Environment
+
+Running `dotnet run --file AgentsTool.cs` with no arguments enters an interactive REPL where you can repeatedly:
+
+- list
+- run <agent> --prompt "..."
+- new-agent / new-plan
+- help / exit
+
+Required environment variables for Azure OpenAI:
+
+- `AGENT_TOOL_AOAI_ENDPOINT` (e.g. https://<resource>.openai.azure.com)
+- `AGENT_TOOL_AOAI_DEPLOYMENT` (e.g. gpt-4o-mini)
+
+## 4. Agent Frontmatter Keys
+
+Each `.agents/<name>/AGENT.md` starts with YAML frontmatter:
+
+```yaml
+---
+name: <agent-name>
+description: <short description>
+model: gpt-4o-mini
+mcpServers: [ "github", "filesystem" ]   # optional
+---
+```
+
+Follow with markdown sections describing behaviour, constraints and tooling usage.
