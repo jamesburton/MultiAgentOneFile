@@ -877,7 +877,7 @@ internal static class AgentsApp
 
     private static string[] SplitArgs(string input)
     {
-        var pattern = @"(?:\"([^\"]*)\")|(\S+)";
+        var pattern = @"(?:""([^""]*)"")|(\S+)";
         var matches = Regex.Matches(input, pattern);
         var list = new List<string>();
         foreach (Match m in matches)
