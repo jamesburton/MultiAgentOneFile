@@ -1,16 +1,13 @@
-// AgentsTool.cs
-// Single-file CLI to discover and run agents defined in .agents, and to
-// create new agents/plans, using Microsoft Agent Framework.
+#!/usr/bin/env dotnet
+#:sdk Microsoft.NET.Sdk
 
-// Required packages (add via your .csproj or file-based app configuration):
-//   <PackageReference Include="Azure.AI.OpenAI" Version="*"/>
-//   <PackageReference Include="Azure.Identity" Version="*"/>
-//   <PackageReference Include="Microsoft.Extensions.AI" Version="*"/>
-//   <PackageReference Include="Microsoft.Agents.AI.OpenAI" Version="*"/>
+// NuGet packages for Azure OpenAI + Microsoft Agent Framework
+#:package Azure.AI.OpenAI@*
+#:package Azure.Identity@*
+#:package Microsoft.Agents.AI.OpenAI@1.0.0-preview.*
 
 using System;
 using System.Collections.Generic;
-using System.CommandLine; // OPTIONAL: remove if you don't use System.CommandLine
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -21,10 +18,13 @@ using System.Threading.Tasks;
 using Azure.AI.OpenAI;
 using Azure.Identity;
 using Microsoft.Agents.AI;
-using Microsoft.Extensions.AI;
+using OpenAI;          // Needed for the CreateAIAgent extension method
+using OpenAI.Chat;     // Provides the ChatClient type
 
-// If you don't want System.CommandLine, you can remove the using above and the
-// related types and keep the manual arg parsing below.
+// ---------- Top-level entrypoint MUST come before any type declarations ----------
+await AgentsApp.RunAsync(args);
+
+// ---------- Records / types ----------
 
 internal sealed record AgentDefinition(
     string Name,
@@ -45,6 +45,8 @@ internal sealed record McpServerInfo(
 internal sealed record McpConfig(
     IReadOnlyDictionary<string, McpServerInfo> Servers
 );
+
+// ---------- Implementation ----------
 
 internal static class AgentsApp
 {
@@ -105,17 +107,17 @@ internal static class AgentsApp
         }
     }
 
-    #region CLI Commands
+    // ---------- CLI commands ----------
 
     private static void PrintUsage(string root)
     {
         Console.WriteLine("AgentsTool.cs - single-file agent helper");
         Console.WriteLine();
         Console.WriteLine("Usage:");
-        Console.WriteLine("  dotnet run AgentsTool.cs -- list");
-        Console.WriteLine("  dotnet run AgentsTool.cs -- run <agent-name> --prompt \"...\"");
-        Console.WriteLine("  dotnet run AgentsTool.cs -- new-agent --name <name> --description \"...\" --prompt \"...\"");
-        Console.WriteLine("  dotnet run AgentsTool.cs -- new-plan <agent-name>");
+        Console.WriteLine("  dotnet run --file AgentsTool.cs -- list");
+        Console.WriteLine("  dotnet run --file AgentsTool.cs -- run <agent-name> --prompt \"...\"");
+        Console.WriteLine("  dotnet run --file AgentsTool.cs -- new-agent --name <name> --description \"...\" --prompt \"...\"");
+        Console.WriteLine("  dotnet run --file AgentsTool.cs -- new-plan <agent-name>");
         Console.WriteLine();
         Console.WriteLine($"Repo root: {root}");
     }
@@ -149,7 +151,7 @@ internal static class AgentsApp
 
             if (agent.McpServers.Count > 0)
             {
-                Console.WriteLine($"  MCP       : {string.Join(", ", agent.McpServers)}");
+                Console.WriteLine($"  MCP        : {string.Join(", ", agent.McpServers)}");
 
                 if (mcpConfig is not null)
                 {
@@ -159,7 +161,7 @@ internal static class AgentsApp
                                 ? $"{s} ({info.Url ?? info.Command ?? "configured"})"
                                 : $"{s} (not configured)")
                         .ToArray();
-                    Console.WriteLine($"  MCP Config: {string.Join("; ", resolved)}");
+                    Console.WriteLine($"  MCP Config : {string.Join("; ", resolved)}");
                 }
             }
 
@@ -287,7 +289,7 @@ internal static class AgentsApp
             Console.Write("Accept this AGENT.md? [y]es / [n]o / [r]etry with new description: ");
             var choice = (Console.ReadLine() ?? string.Empty).Trim().ToLowerInvariant();
 
-            if (choice == "y" || choice == "yes")
+            if (choice is "y" or "yes")
             {
                 await File.WriteAllTextAsync(agentFilePath, draft, Encoding.UTF8);
                 Console.WriteLine($"Agent '{name}' created at {agentFilePath}.");
@@ -296,8 +298,7 @@ internal static class AgentsApp
                 var templatePlan = Path.Combine(root, DefaultAgentsDirName, "_template", "PLAN.md");
                 if (File.Exists(templatePlan))
                 {
-                    var planDir = agentDir;
-                    var planPath = Path.Combine(planDir, "PLAN.md");
+                    var planPath = Path.Combine(agentDir, "PLAN.md");
                     if (!File.Exists(planPath))
                     {
                         var template = await File.ReadAllTextAsync(templatePlan);
@@ -313,13 +314,13 @@ internal static class AgentsApp
                 return;
             }
 
-            if (choice == "n" || choice == "no")
+            if (choice is "n" or "no")
             {
                 Console.WriteLine("Aborting new-agent without creating any files.");
                 return;
             }
 
-            if (choice == "r" || choice == "retry")
+            if (choice is "r" or "retry")
             {
                 Console.Write("Enter a new description / design prompt for this agent: ");
                 designPrompt = Console.ReadLine() ?? designPrompt;
@@ -375,9 +376,7 @@ internal static class AgentsApp
         Console.WriteLine($"PLAN.md created at {planPath}.");
     }
 
-    #endregion
-
-    #region Agent Discovery & Instructions
+    // ---------- Agent discovery & instruction building ----------
 
     private static List<AgentDefinition> DiscoverAgents(string root)
     {
@@ -402,8 +401,7 @@ internal static class AgentsApp
 
             if (!File.Exists(agentFile))
             {
-                // If there's no AGENT.md but there is a PLAN.md, we can still
-                // construct a minimal agent from the plan.
+                // If there's no AGENT.md but there is a PLAN.md, construct a minimal agent from the plan.
                 if (File.Exists(planFile))
                 {
                     var planText = File.ReadAllText(planFile);
@@ -511,12 +509,10 @@ internal static class AgentsApp
         return sb.ToString();
     }
 
-    #endregion
-
-    #region Designer Agent
+    // ---------- Designer agent ----------
 
     private static async Task<string> GenerateAgentMarkdownAsync(
-        IChatClient chatClient,
+        ChatClient chatClient,
         string agentName,
         string description,
         string designPrompt,
@@ -578,11 +574,9 @@ internal static class AgentsApp
         return response?.ToString() ?? string.Empty;
     }
 
-    #endregion
+    // ---------- Helpers ----------
 
-    #region Helpers
-
-    private static IChatClient CreateChatClient()
+    private static ChatClient CreateChatClient()
     {
         // Configure Azure OpenAI client from environment variables.
         // Required:
@@ -602,6 +596,8 @@ internal static class AgentsApp
         }
 
         var client = new AzureOpenAIClient(new Uri(endpoint), new AzureCliCredential());
+
+        // This returns OpenAI.Chat.ChatClient (namespace OpenAI.Chat).
         return client.GetChatClient(deployment);
     }
 
@@ -625,9 +621,7 @@ internal static class AgentsApp
     }
 
     private static string? ReadFileIfExists(string path)
-    {
-        return File.Exists(path) ? File.ReadAllText(path) : null;
-    }
+        => File.Exists(path) ? File.ReadAllText(path) : null;
 
     private static (Dictionary<string, string> Meta, string Body) ParseFrontMatter(string text)
     {
@@ -638,7 +632,6 @@ internal static class AgentsApp
             return (meta, text);
         }
 
-        // We assume frontmatter at the very top.
         var match = Regex.Match(text, @"^---\s*\r?\n(.*?)\r?\n---\s*\r?\n(.*)$", RegexOptions.Singleline);
         if (!match.Success)
         {
@@ -679,16 +672,10 @@ internal static class AgentsApp
         }
 
         value = value.Trim();
-
-        // Accept simple forms:
-        // - "[ \"github\", \"filesystem\" ]"
-        // - "github,filesystem"
-        // - "github"
         var servers = new List<string>();
 
         if (value.StartsWith("[") && value.EndsWith("]"))
         {
-            // Strip [ ]
             var inner = value[1..^1];
             foreach (var part in inner.Split(','))
             {
@@ -716,7 +703,6 @@ internal static class AgentsApp
 
     private static McpConfig? TryLoadMcpConfig(string root)
     {
-        // Try .mcp.json then .vscode/mcp.json
         var candidates = new[]
         {
             Path.Combine(root, ".mcp.json"),
@@ -774,24 +760,26 @@ internal static class AgentsApp
         return null;
     }
 
-    private static string? ParseOptionValue(string[] args, string optionName)
+    private static string? ParseOptionValue(IEnumerable<string> args, string optionName)
     {
-        for (var i = 0; i < args.Length; i++)
+        var array = args.ToArray();
+        for (var i = 0; i < array.Length; i++)
         {
-            if (string.Equals(args[i], optionName, StringComparison.OrdinalIgnoreCase))
+            var arg = array[i];
+
+            if (string.Equals(arg, optionName, StringComparison.OrdinalIgnoreCase))
             {
-                if (i + 1 < args.Length)
+                if (i + 1 < array.Length)
                 {
-                    return args[i + 1];
+                    return array[i + 1];
                 }
 
                 return null;
             }
 
-            // Allow --option=value form
-            if (args[i].StartsWith(optionName + "=", StringComparison.OrdinalIgnoreCase))
+            if (arg.StartsWith(optionName + "=", StringComparison.OrdinalIgnoreCase))
             {
-                return args[i].Substring(optionName.Length + 1);
+                return arg.Substring(optionName.Length + 1);
             }
         }
 
@@ -820,9 +808,4 @@ internal static class AgentsApp
         value = Regex.Replace(value, @"-+", "-");
         return string.IsNullOrWhiteSpace(value) ? "agent" : value;
     }
-
-    #endregion
 }
-
-// Top-level entry point for single-file app
-await AgentsApp.RunAsync(args);
