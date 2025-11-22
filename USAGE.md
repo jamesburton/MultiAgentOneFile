@@ -1,8 +1,15 @@
+\# Executing using `--file` parameter
+
+dotnet run --file AgentsTool.cs -- list
+dotnet run --file AgentsTool.cs -- run backend-api --prompt "Explain..."
+
 \# List available agents discovered from .agents/
 
 dotnet run AgentsTool.cs -- list
 
 
+dotnet run --file AgentsTool.cs -- list
+dotnet run --file AgentsTool.cs -- run backend-api --prompt "Explain..."
 
 \# Run a specific agent with a one-off prompt
 
