@@ -100,6 +100,19 @@ Required environment variables for Azure OpenAI:
 - `AGENT_TOOL_AOAI_ENDPOINT` (e.g. https://<resource>.openai.azure.com)
 - `AGENT_TOOL_AOAI_DEPLOYMENT` (e.g. gpt-4o-mini)
 
+Optional for Ollama local/server provider:
+
+- `AGENT_TOOL_OLLAMA_ENDPOINT` (default http://localhost:11434)
+
+### Provider Selection in model field
+
+Append `@<provider>` to the model name in AGENT.md frontmatter to select a provider.
+
+Examples:
+
+- `gpt-4o-mini` (implicit Azure OpenAI via deployment env var)
+- `qwen3-coder:480b-cloud@ollama` (use Ollama model `qwen3-coder:480b-cloud`)
+
 ## 4. Agent Frontmatter Keys
 
 Each `.agents/<name>/AGENT.md` starts with YAML frontmatter:

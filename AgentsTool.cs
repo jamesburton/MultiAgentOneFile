@@ -32,7 +32,8 @@ internal sealed record AgentDefinition(
     string Instructions,
     string? PlanPath,
     IReadOnlyList<string> McpServers,
-    string AgentFilePath
+    string AgentFilePath,
+    string? Model
 );
 
 internal sealed record McpServerInfo(
@@ -148,6 +149,11 @@ internal static class AgentsApp
             Console.WriteLine($"- Name       : {agent.Name}");
             Console.WriteLine($"  Description: {agent.Description}");
             Console.WriteLine($"  File       : {agent.AgentFilePath}");
+            if (!string.IsNullOrWhiteSpace(agent.Model))
+            {
+                var providerInfo = agent.Model.Contains('@') ? agent.Model.Split('@').Last() : "azure";
+                Console.WriteLine($"  Model      : {agent.Model} (provider: {providerInfo})");
+            }
 
             if (agent.PlanPath is not null)
             {
@@ -208,9 +214,27 @@ internal static class AgentsApp
             return;
         }
 
-        var chatClient = CreateChatClient();
         var instructions = BuildInstructions(agentDef, globalAgentsMd, globalPlansMd, mcpConfig);
+        var modelRaw = agentDef.Model;
+        string? provider = null;
+        string? providerModel = null;
+        if (!string.IsNullOrWhiteSpace(modelRaw) && modelRaw.Contains('@'))
+        {
+            var parts = modelRaw.Split('@');
+            providerModel = parts[0];
+            provider = parts[1];
+        }
 
+        if (provider?.Equals("ollama", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            Console.WriteLine($"Running agent '{agentDef.Name}' with Ollama model '{providerModel}'...");
+            Console.WriteLine();
+            var ollamaResponse = await RunWithOllamaAsync(providerModel!, instructions, prompt);
+            Console.WriteLine(ollamaResponse);
+            return;
+        }
+
+        var chatClient = CreateChatClient();
         var agent = chatClient.CreateAIAgent(
             instructions: instructions,
             name: agentDef.Name
@@ -419,7 +443,8 @@ internal static class AgentsApp
                         instructions,
                         planFile,
                         Array.Empty<string>(),
-                        agentFile
+                        agentFile,
+                        null
                     ));
                 }
 
@@ -438,6 +463,7 @@ internal static class AgentsApp
                 : $"Agent defined in {agentFile}.";
 
             var mcpServers = ParseMcpServers(meta);
+            var modelValue = meta.TryGetValue("model", out var m) ? m.Trim() : null;
 
             var def = new AgentDefinition(
                 nameValue,
@@ -445,7 +471,8 @@ internal static class AgentsApp
                 body.Trim(),
                 File.Exists(planFile) ? planFile : null,
                 mcpServers,
-                agentFile
+                agentFile,
+                modelValue
             );
 
             result.Add(def);
@@ -580,6 +607,35 @@ internal static class AgentsApp
     }
 
     // ---------- Helpers ----------
+
+    private static async Task<string> RunWithOllamaAsync(string model, string instructions, string prompt)
+    {
+        var endpoint = Environment.GetEnvironmentVariable("AGENT_TOOL_OLLAMA_ENDPOINT") ?? "http://localhost:11434";
+        using var http = new System.Net.Http.HttpClient { BaseAddress = new Uri(endpoint) };
+        var payload = new
+        {
+            model = model,
+            messages = new[]
+            {
+                new { role = "system", content = instructions },
+                new { role = "user", content = prompt }
+            }
+        };
+        var json = JsonSerializer.Serialize(payload);
+        using var content = new System.Net.Http.StringContent(json, Encoding.UTF8, "application/json");
+        var resp = await http.PostAsync("/api/chat", content);
+        var body = await resp.Content.ReadAsStringAsync();
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("message", out var msg) && msg.TryGetProperty("content", out var contentElem) && contentElem.ValueKind == JsonValueKind.String)
+            {
+                return contentElem.GetString() ?? body;
+            }
+        }
+        catch { /* fall back to raw body */ }
+        return body;
+    }
 
     private static ChatClient CreateChatClient()
     {

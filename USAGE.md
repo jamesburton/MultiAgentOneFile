@@ -46,6 +46,11 @@ Then use commands: list, run <agent> --prompt "...", new-agent, new-plan, help, 
 AGENT_TOOL_AOAI_ENDPOINT   (e.g. https://<resource>.openai.azure.com)
 AGENT_TOOL_AOAI_DEPLOYMENT (e.g. gpt-4o-mini)
 
+# Optional Ollama Provider
+
+AGENT_TOOL_OLLAMA_ENDPOINT (default http://localhost:11434)
+Model frontmatter may include provider suffix, e.g. `qwen3-coder:480b-cloud@ollama`.
+
 # Agent Frontmatter Example
 
 ---
