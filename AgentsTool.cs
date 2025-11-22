@@ -450,7 +450,8 @@ internal static class AgentsApp
                         planFile,
                         Array.Empty<string>(),
                         agentFile,
-                        null
+                        null,
+                        Array.Empty<string>()
                     ));
                 }
 
