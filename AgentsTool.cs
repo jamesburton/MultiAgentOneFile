@@ -120,6 +120,7 @@ internal static class AgentsApp
         Console.WriteLine("  dotnet run --file AgentsTool.cs -- run <agent-name> --prompt \"...\"");
         Console.WriteLine("  dotnet run --file AgentsTool.cs -- new-agent --name <name> --description \"...\" --prompt \"...\"");
         Console.WriteLine("  dotnet run --file AgentsTool.cs -- new-plan <agent-name>");
+        Console.WriteLine("  dotnet run --file AgentsTool.cs -- delegate <source-agent> <target-agent> --prompt \"...\"");
         Console.WriteLine("  dotnet run --file AgentsTool.cs            (interactive REPL mode)");
         Console.WriteLine();
         Console.WriteLine("Environment variables (required):");
