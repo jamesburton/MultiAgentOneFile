@@ -612,16 +612,31 @@ internal static class AgentsApp
     {
         var endpoint = Environment.GetEnvironmentVariable("AGENT_TOOL_OLLAMA_ENDPOINT") ?? "http://localhost:11434";
         using var http = new System.Net.Http.HttpClient { BaseAddress = new Uri(endpoint) };
-        var payload = new
+        static string JsonEscape(string s)
         {
-            model = model,
-            messages = new[]
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder();
+            foreach (var ch in s)
             {
-                new { role = "system", content = instructions },
-                new { role = "user", content = prompt }
+                switch (ch)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (ch < 32)
+                        {
+                            sb.AppendFormat("\\u{0:x4}", (int)ch);
+                        }
+                        else sb.Append(ch);
+                        break;
+                }
             }
-        };
-        var json = JsonSerializer.Serialize(payload);
+            return sb.ToString();
+        }
+        var json = $"{{\"model\":\"{JsonEscape(model)}\",\"messages\":[{{\"role\":\"system\",\"content\":\"{JsonEscape(instructions)}\"}},{{\"role\":\"user\",\"content\":\"{JsonEscape(prompt)}\"}}]}}";
         using var content = new System.Net.Http.StringContent(json, Encoding.UTF8, "application/json");
         var resp = await http.PostAsync("/api/chat", content);
         var body = await resp.Content.ReadAsStringAsync();
